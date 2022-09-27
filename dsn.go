@@ -48,9 +48,9 @@ var DefaultDsnParser DsnParser = ParseDsn
 //
 //	nacos://[username[:password]@]host[:port]/service_name?param=value
 //
-// kind selects the parameters that are required and the part of the DSN that
-// gets filled in: "registrar" needs ip and port. The returned DSN always
-// carries the Nacos client parameters.
+// kind selects which parameters are required and which part of the DSN gets
+// filled in: "registrar" needs ip and port, "resolver" accepts clusters. The
+// returned DSN always carries the Nacos client parameters.
 func ParseDsn(ctx context.Context, kind string, dsn string) (*DSN, error) {
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -193,8 +193,23 @@ func ParseDsn(ctx context.Context, kind string, dsn string) (*DSN, error) {
 			GroupName:   group,
 			Ephemeral:   ephemeral,
 		}
+	case kindResolver:
+		// An absent clusters parameter must stay nil: Nacos treats an empty
+		// cluster name as a cluster of its own.
+		var clusters []string
+		for _, c := range strings.Split(q.Get("clusters"), ",") {
+			if c = strings.TrimSpace(c); c != "" {
+				clusters = append(clusters, c)
+			}
+		}
+
+		d.SubscribeParam = vo.SubscribeParam{
+			ServiceName: serviceName,
+			GroupName:   group,
+			Clusters:    clusters,
+		}
 	default:
-		return nil, fmt.Errorf("grpcnacos: unsupported kind %q for dsn %q, only %q is supported", kind, dsn, kindRegistrar)
+		return nil, fmt.Errorf("grpcnacos: unsupported kind %q for dsn %q, only %q and %q are supported", kind, dsn, kindRegistrar, kindResolver)
 	}
 
 	return d, nil
