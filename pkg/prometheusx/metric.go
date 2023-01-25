@@ -1,4 +1,4 @@
-package otelx
+package prometheusx
 
 import (
 	"context"
@@ -10,14 +10,14 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
-func SetPrometheusMeterProvider(ctx context.Context) {
+func SetMeterProvider(ctx context.Context) {
 	var opts []prometheus.Option
 	exporter, err := prometheus.New(opts...)
 	if err != nil {
 		panic(err)
 	}
 	meterProvider := sdkmetric.NewMeterProvider(
-		sdkmetric.WithResource(otelx.NewResource(ctx)),
+		sdkmetric.WithResource(otelx.NewShortResource()),
 		sdkmetric.WithReader(exporter),
 	)
 	otel.SetMeterProvider(meterProvider)

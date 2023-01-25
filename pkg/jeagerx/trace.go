@@ -128,7 +128,7 @@ func setTracerProvider(ctx context.Context, o *Config, exporter sdktrace.SpanExp
 	var bcOpts []sdktrace.BatchSpanProcessorOption
 	tpOpts := []sdktrace.TracerProviderOption{
 		sdktrace.WithBatcher(exporter, bcOpts...),
-		sdktrace.WithResource(otelx.NewResource(ctx)),
+		sdktrace.WithResource(otelx.NewShortResource()),
 		sdktrace.WithSampler(newSampler(o.GetSamplingRate().GetValue())),
 	}
 	tracerProvider := sdktrace.NewTracerProvider(tpOpts...)
@@ -141,10 +141,10 @@ func newSampler(samplingRate float64) sdktrace.Sampler {
 	switch {
 	case samplingRate >= 1:
 		sampler = sdktrace.AlwaysSample()
-	case samplingRate < 0:
+	case samplingRate <= 0:
 		sampler = sdktrace.NeverSample()
 	default:
 		sampler = sdktrace.TraceIDRatioBased(samplingRate)
 	}
-	return sampler
+	return sdktrace.ParentBased(sampler)
 }
