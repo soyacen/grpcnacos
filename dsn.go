@@ -26,9 +26,6 @@ const (
 	kindResolver  = "resolver"
 )
 
-// scheme is the protocol scheme of a DSN.
-const scheme = "nacos"
-
 // DSN is a parsed DSN: the Nacos client parameters plus the parameters of the
 // service the DSN refers to.
 type DSN struct {

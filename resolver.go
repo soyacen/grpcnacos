@@ -16,6 +16,9 @@ import (
 	grpcresolver "google.golang.org/grpc/resolver"
 )
 
+// scheme defines the protocol scheme name for this resolver
+const scheme = "nacos"
+
 // defaultPollInterval is the fallback refresh interval, a variable so tests can shorten it.
 var defaultPollInterval = 5 * time.Second
 
