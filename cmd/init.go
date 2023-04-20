@@ -2,15 +2,12 @@ package cmd
 
 import (
 	"bytes"
-	"encoding/json"
-	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"log"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -26,80 +23,51 @@ import (
 var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "init project",
-	Long:  ``,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return run()
-	},
+	RunE:  initRun,
 }
 
-var dstMod *string
+type initFlags struct {
+	Mod string
+	Dir string
+}
 
-var dir *string
+var initFlag initFlags
 
 func init() {
 	rootCmd.AddCommand(initCmd)
-	dstMod = initCmd.Flags().StringP("mod", "m", "", "go module name")
+	initCmd.Flags().StringVarP(&initFlag.Mod, "mod", "m", "", "go module name")
 	_ = initCmd.MarkFlagRequired("mod")
-	dir = initCmd.Flags().StringP("dir", "d", "", "target directory")
+	initCmd.Flags().StringVarP(&initFlag.Dir, "dir", "d", "", "project directory, default is current directory")
 }
 
-func run() error {
-	srcMod := "github.com/soyacen/grocer/internal/layout"
-	srcModVers := srcMod
-	srcModVers += "@latest"
-	srcMod, _, _ = strings.Cut(srcMod, "@")
-	if err := module.CheckPath(srcMod); err != nil {
-		return errors.Wrap(err, "invalid source module name")
+func initRun(_ *cobra.Command, _ []string) error {
+	srcMod, srcModVers, err := getSrcModInfo()
+	if err != nil {
+		return err
+	}
+	info, err := getGoModInfo(srcMod, srcModVers)
+	if err != nil {
+		return err
 	}
 
-	if err := module.CheckPath(*dstMod); err != nil {
+	if err := module.CheckPath(initFlag.Mod); err != nil {
 		return errors.Wrap(err, "invalid destination module name")
 	}
 
-	if *dir == "" {
-		s := "." + string(filepath.Separator) + path.Base(*dstMod)
-		absDir, err := filepath.Abs(s)
-		if err != nil {
-			return errors.Wrap(err, "failed to get absolute path for target directory")
-		}
-		dir = &absDir
-	} else {
-		absDir, err := filepath.Abs(*dir)
-		if err != nil {
-			return errors.Wrap(err, "failed to get absolute path for target directory")
-		}
-		*dir = absDir
+	dir, err := getProjectDir(initFlag.Dir, initFlag.Mod)
+	if err != nil {
+		return err
 	}
 
-	fmt.Println("dstMod: ", *dstMod)
-
-	fmt.Println("dir: ", *dir)
-
 	// Dir must not exist or must be an empty directory.
-	de, err := os.ReadDir(*dir)
+	de, err := os.ReadDir(dir)
 	if err == nil && len(de) > 0 {
 		return errors.Wrap(err, "target directory exists and is non-empty")
 	}
-	needMkdir := err != nil
-
-	var stdout, stderr bytes.Buffer
-	cmd := exec.Command("go", "mod", "download", "-json", srcModVers)
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return errors.Errorf("go mod download -json %s: %v\n%s%s", srcModVers, err, stderr.Bytes(), stdout.Bytes())
-	}
-
-	var info struct {
-		Dir string
-	}
-	if err := json.Unmarshal(stdout.Bytes(), &info); err != nil {
-		return errors.Errorf("go mod download -json %s: invalid JSON output: %v\n%s%s", srcMod, err, stderr.Bytes(), stdout.Bytes())
-	}
-
-	if needMkdir {
-		if err := os.MkdirAll(*dir, 0o777); err != nil {
-			return errors.Wrap(err, "failed to mkdir "+*dir)
+	if err != nil {
+		// need make directory
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			return errors.Wrap(err, "failed to mkdir "+dir)
 		}
 	}
 
@@ -112,7 +80,7 @@ func run() error {
 		if err != nil {
 			return errors.WithStack(err)
 		}
-		fmt.Println("rel---->", rel)
+
 		prefixs := []string{
 			"api/grpc", "api/http",
 			"cmd/grpc", "cmd/http", "cmd/job", "cmd/cronjob",
@@ -125,7 +93,7 @@ func run() error {
 			}
 		}
 
-		dst := filepath.Join(*dir, rel)
+		dst := filepath.Join(dir, rel)
 		if d.IsDir() {
 			if err := os.MkdirAll(dst, 0o777); err != nil {
 				return errors.WithStack(err)
@@ -140,18 +108,22 @@ func run() error {
 
 		switch rel {
 		case "cmd/root.go":
-			data = fixRootGo(data, *dir)
+			data, err = fixCmdRootGo(data, dir)
 		case "go.mod":
-			data = fixGoMod(data, *dstMod)
+			data, err = fixGoMod(data, initFlag.Mod)
 		case "Makefile":
-			data = fixMakefile(data, *dir)
-		default:
+			data = fixMakefile(data, dir)
+		}
+		if err != nil {
+			return err
+		}
+		if strings.HasSuffix(rel, ".go") {
 			isRoot := !strings.Contains(rel, string(filepath.Separator))
-			if strings.HasSuffix(rel, ".go") {
-				data = fixGo(data, rel, srcMod, *dstMod, isRoot)
+			data, err = fixGo(data, rel, srcMod, initFlag.Mod, isRoot)
+			if err != nil {
+				return err
 			}
 		}
-
 		if err := os.WriteFile(dst, data, 0o666); err != nil {
 			return errors.WithStack(err)
 		}
@@ -160,7 +132,7 @@ func run() error {
 		return err
 	}
 
-	log.Printf("initialized %s in %s", *dstMod, *dir)
+	log.Printf("initialized %s in %s", initFlag.Mod, dir)
 	return nil
 }
 
@@ -168,55 +140,67 @@ func fixMakefile(data []byte, dir string) []byte {
 	return bytes.ReplaceAll(data, []byte("grocer"), []byte(path.Base(dir)))
 }
 
-func fixRootGo(data []byte, dir string) []byte {
+func fixCmdRootGo(data []byte, dir string) ([]byte, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "cmd/root.go", data, parser.ParseComments)
 	if err != nil {
-		log.Fatalf("parsing source module:\n%s", err)
+		return nil, errors.Wrap(err, "failed to parse source module")
 	}
 
 	buf := edit.NewBuffer(data)
 
 	// 遍历 AST 查找 rootCmd 变量的 Use 字段
 	ast.Inspect(f, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.CompositeLit:
-			// 查找 cobra.Command 的结构体字面量
-			if sel, ok := x.Type.(*ast.SelectorExpr); ok {
-				if ident, ok := sel.X.(*ast.Ident); ok && ident.Name == "cobra" && sel.Sel.Name == "Command" {
-					// 遍历结构体字段
-					for _, elt := range x.Elts {
-						if kv, ok := elt.(*ast.KeyValueExpr); ok {
-							if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Use" {
-								// 修改 Use 字段的值
-								if val, ok := kv.Value.(*ast.BasicLit); ok && val.Kind == token.STRING {
-									oldVal, _ := strconv.Unquote(val.Value)
-									newVal := strings.Replace(oldVal, "grocer", path.Base(dir), -1)
-									if newVal != oldVal {
-										buf.Replace(fset.Position(kv.Value.Pos()).Offset, fset.Position(kv.Value.End()).Offset,
-											strconv.Quote(newVal))
-									}
-								}
-							}
-						}
-					}
-				}
+		x, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+
+		sel, ok := x.Type.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+
+		ident, ok := sel.X.(*ast.Ident)
+		if !ok || ident.Name != "cobra" || sel.Sel.Name != "Command" {
+			return true
+		}
+
+		// 遍历结构体字段
+		for _, elt := range x.Elts {
+			kv, ok := elt.(*ast.KeyValueExpr)
+			if !ok {
+				continue
+			}
+
+			key, ok := kv.Key.(*ast.Ident)
+			if !ok || key.Name != "Use" {
+				continue
+			}
+
+			val, ok := kv.Value.(*ast.BasicLit)
+			if !ok || val.Kind != token.STRING {
+				continue
+			}
+
+			oldVal, _ := strconv.Unquote(val.Value)
+			newVal := strings.Replace(oldVal, "grocer", path.Base(dir), -1)
+			if newVal != oldVal {
+				buf.Replace(fset.Position(kv.Value.Pos()).Offset, fset.Position(kv.Value.End()).Offset,
+					strconv.Quote(newVal))
 			}
 		}
 		return true
 	})
 
-	return buf.Bytes()
+	return buf.Bytes(), nil
 }
 
-// fixGo rewrites the Go source in data to replace srcMod with dstMod.
-// isRoot indicates whether the file is in the root directory of the module,
-// in which case we also update the package name.
-func fixGo(data []byte, file string, srcMod, dstMod string, isRoot bool) []byte {
+func fixGo(data []byte, file string, srcMod, dstMod string, isRoot bool) ([]byte, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, file, data, parser.ImportsOnly)
 	if err != nil {
-		log.Fatalf("parsing source module:\n%s", err)
+		return nil, errors.Wrapf(err, "failed to parse %s", file)
 	}
 
 	buf := edit.NewBuffer(data)
@@ -226,55 +210,49 @@ func fixGo(data []byte, file string, srcMod, dstMod string, isRoot bool) []byte 
 
 	srcName := path.Base(srcMod)
 	dstName := path.Base(dstMod)
+
 	if isRoot {
 		if name := f.Name.Name; name == srcName || name == srcName+"_test" {
 			dname := dstName + strings.TrimPrefix(name, srcName)
 			if !token.IsIdentifier(dname) {
-				log.Fatalf("%s: cannot rename package %s to package %s: invalid package name", file, name, dname)
+				return nil, errors.Errorf("%s: cannot rename package %s to package %s: invalid package name", file, name, dname)
 			}
 			buf.Replace(at(f.Name.Pos()), at(f.Name.End()), dname)
 		}
 	}
 
 	for _, spec := range f.Imports {
-		path, err := strconv.Unquote(spec.Path.Value)
+		pathStr, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
 			continue
 		}
-		if path == srcMod {
+
+		if pathStr != srcMod && !strings.HasPrefix(pathStr, srcMod+"/") {
+			continue
+		}
+
+		if pathStr == srcMod {
 			if srcName != dstName && spec.Name == nil {
-				// Add package rename because source code uses original name.
-				// The renaming looks strange, but template authors are unlikely to
-				// create a template where the root package is imported by packages
-				// in subdirectories, and the renaming at least keeps the code working.
-				// A more sophisticated approach would be to rename the uses of
-				// the package identifier in the file too, but then you have to worry about
-				// name collisions, and given how unlikely this is, it doesn't seem worth
-				// trying to clean up the file that way.
 				buf.Insert(at(spec.Path.Pos()), srcName+" ")
 			}
-			// Change import path to dstMod
 			buf.Replace(at(spec.Path.Pos()), at(spec.Path.End()), strconv.Quote(dstMod))
-		}
-		if strings.HasPrefix(path, srcMod+"/") {
-			// Change import path to begin with dstMod
-			buf.Replace(at(spec.Path.Pos()), at(spec.Path.End()), strconv.Quote(strings.Replace(path, srcMod, dstMod, 1)))
+		} else if strings.HasPrefix(pathStr, srcMod+"/") {
+			buf.Replace(at(spec.Path.Pos()), at(spec.Path.End()), strconv.Quote(strings.Replace(pathStr, srcMod, dstMod, 1)))
 		}
 	}
-	return buf.Bytes()
+	return buf.Bytes(), nil
 }
 
-// fixGoMod rewrites the go.mod content in data to add a module
-// statement for dstMod.
-func fixGoMod(data []byte, dstMod string) []byte {
-	f, err := modfile.ParseLax("go.mod", data, nil)
+func fixGoMod(data []byte, dstMod string) ([]byte, error) {
+	filename := "go.mod"
+	f, err := modfile.ParseLax(filename, data, nil)
 	if err != nil {
-		log.Fatalf("parsing source module:\n%s", err)
+		return nil, errors.Wrapf(err, "failed to parse %s", filename)
 	}
 	_ = f.AddModuleStmt(dstMod)
-	new, err := f.Format()
+	newData, err := f.Format()
 	if err != nil {
-		return data
+		return data, nil
 	}
-	return new
+	return newData, nil
 }
