@@ -1,4 +1,4 @@
-name: Pre-release Version Update
+name: Before Tag Version Update
 
 on:
   workflow_dispatch:
@@ -51,3 +51,13 @@ jobs:
           git add cmd/version.go
           git commit -m "chore: update version to $VERSION"
           git push
+          
+      - name: Instructions for tagging
+        run: |
+          echo "Version updated to $VERSION"
+          echo ""
+          echo "Now run the following commands to create and push the tag:"
+          echo "git tag $VERSION"
+          echo "git push origin $VERSION"
+          echo ""
+          echo "After pushing the tag, the release workflow will automatically run."
