@@ -3,10 +3,16 @@
 # Variables
 VERSION := $(shell git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
 
+# Copy proto files from pkg to internal/layout/third_party/pkg
+update-proto:
+	@echo "Copying proto files from pkg to internal/layout/third_party/pkg..."
+	bash ./scripts/update-proto.sh
+	@echo "Proto files copied successfully!"
+
 # Generate protobuf files
-protoc:
+gen-proto:
 	@echo "Generating protobuf files..."
-	bash ./scripts/protoc-all.sh
+	bash ./scripts/gen-proto.sh
 
 # Build the project
 build:
@@ -20,9 +26,10 @@ install:
 
 help:
 	@echo "Available targets:"
-	@echo "  protoc  - Generate protobuf files"
-	@echo "  build   - Build the project"
-	@echo "  install - Install the project"
-	@echo "  help    - Show this help message"
+	@echo "  update-proto 	- Copy proto files from pkg to internal/layout/third_party/pkg"
+	@echo "  gen-proto  	- Generate protobuf files"
+	@echo "  build      	- Build the project"
+	@echo "  install    	- Install the project"
+	@echo "  help       	- Show this help message"
 
-.PHONY: protoc build install help
+.PHONY: update-proto gen-proto build install help

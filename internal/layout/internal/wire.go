@@ -4,4 +4,4 @@ import (
 	"github.com/google/wire"
 )
 
-var Provider = wire.NewSet(NewService)
+var Provider = wire.NewSet()
