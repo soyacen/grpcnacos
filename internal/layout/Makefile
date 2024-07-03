@@ -10,6 +10,12 @@ IMAGE_REGISTRY_USERNAME ?= $(shell echo $${IMAGE_REGISTRY_USERNAME:-username})
 GIT_TAG := $(shell git describe --tags --abbrev=0 2>/dev/null || echo "latest")
 VERSION ?= $(shell echo $${VERSION:-$(GIT_TAG)})
 
+NACOS_CONFIG_IP=127.0.0.1
+NACOS_CONFIG_PORT=8848
+NACOS_CONFIG_NAMESPACE=public
+NACOS_CONFIG_GROUP=DEFAULT_GROUP
+NACOS_CONFIG_DATA_ID=vibeme-micro.yaml
+
 # Build binary to bin directory
 build:
 	@echo "Building binary to bin directory..."
@@ -51,18 +57,41 @@ docker-push:
 	docker push $(IMAGE_REGISTRY_USERNAME)/$(PROJECT_NAME):$(VERSION)
 	@echo "Successfully pushed image: $(IMAGE_REGISTRY_USERNAME)/$(PROJECT_NAME):$(VERSION)"
 
+# Run services locally with required environment variables
+run-%:
+	@echo "Running $* service locally..."
+	NACOS_CONFIG_IP=$(NACOS_CONFIG_IP) \
+	NACOS_CONFIG_PORT=$(NACOS_CONFIG_PORT) \
+	NACOS_CONFIG_NAMESPACE=$(NACOS_CONFIG_NAMESPACE) \
+	NACOS_CONFIG_GROUP=$(NACOS_CONFIG_GROUP) \
+	NACOS_CONFIG_DATA_ID=$(NACOS_CONFIG_DATA_ID) \
+	go run main.go $*
+
+# Run helm dry-run to test deployment
+helm-dry-run:
+	@echo "Running helm dry-run to test deployment..."
+	helm install grocer ./deploy \
+	  --values ./deploy/values/common.yaml \
+	  --values ./deploy/values/cronjob.yaml \
+	  --values ./deploy/values/job.yaml \
+	  --values ./deploy/values/grpc.yaml \
+	  --values ./deploy/values/http.yaml \
+	  --dry-run=client
+
 help:
 	@echo "Available targets:"
 	@echo "  build                     - Build binary to bin directory"
 	@echo "  grpc                      - Compile proto files using grpc.sh script"
-	@echo "  config			           - Compile config proto files"
+	@echo "  config                    - Compile config proto files"
 	@echo "  goose                     - Compile proto files using goose.sh script"
 	@echo "  docker-build              - Build docker image with VERSION (default: latest git tag)"
 	@echo "  docker-push               - Push docker image with VERSION (default: latest git tag)"
 	@echo "  docker-release            - Build and push docker image (convenience target)"
+	@echo "  run-[CmdName]             - Run cmd locally with env vars (set NACOS_CONFIG_*)"
+	@echo "  helm-dry-run              - Run helm dry-run to test deployment"
 	@echo "  help                      - Show this help message"
 
 # Define a target that builds and pushes the image
 docker-release: docker-build docker-push
 
-.PHONY: build protoc help docker-build docker-push docker-release grpc config goose
+.PHONY: build protoc help docker-build docker-push docker-release grpc config goose run-% helm-dry-run
