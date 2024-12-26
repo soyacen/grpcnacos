@@ -8,9 +8,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/cockroachdb/errors"
+	"github.com/soyacen/gox/stringx"
 	"github.com/spf13/cobra"
 )
 
@@ -100,44 +102,47 @@ func jobRun(_ *cobra.Command, _ []string, kind string) error {
 		if !matched {
 			return nil
 		}
-		dst := filepath.Join(dir, rel)
 		if d.IsDir() {
-			if err := os.MkdirAll(dst, 0o777); err != nil {
-				return errors.WithStack(err)
-			}
 			return nil
 		}
-
 		data, err := os.ReadFile(src)
 		if err != nil {
 			return errors.WithStack(err)
 		}
-
+		var dst string
 		switch rel {
 		case "deploy/values/" + kind + ".yaml":
-			dst := filepath.Join(dir, "deploy", "values", kind, flag.Name)
+			dst = filepath.Join(dir, "deploy", "values", kind, flag.Name)
 			if err := os.MkdirAll(dst, 0o777); err != nil {
-				return errors.WithStack(err)
+				return errors.Wrap(err, "failed to create directory")
 			}
 			data = bytes.ReplaceAll(data, []byte("grocer-"+kind), []byte(path.Base(dstMod)+"-"+flag.Name))
 			for _, env := range envs {
 				file := filepath.Join(dst, env+".yaml")
 				if err := os.WriteFile(file, data, 0o666); err != nil {
-					return errors.WithStack(err)
+					return errors.Wrapf(err, "failed to write yaml file, %s", dst)
 				}
 			}
 			return nil
 		case "cmd/" + kind + ".go":
-			dst = filepath.Join(dir, "cmd", kind+"_"+flag.Name+".go")
-			data = bytes.ReplaceAll(data, []byte(kind), []byte(flag.Name))
-		case "internal/" + kind + "/fx.go",
-			"internal/" + kind + "/model.go",
-			"internal/" + kind + "/repo.go",
-			"internal/" + kind + "/repository.go",
-			"internal/" + kind + "/service.go":
-			dst = filepath.Join(dir, "internal", flag.Name)
+			dst = filepath.Join(dir, "cmd")
 			if err := os.MkdirAll(dst, 0o777); err != nil {
-				return errors.WithStack(err)
+				return errors.Wrap(err, "failed to create directory")
+			}
+			dst = filepath.Join(dst, kind+"_"+flag.Name+".go")
+			data = bytes.ReplaceAll(data, []byte(kind+"/"+kind), []byte(kind+"/"+flag.Name))
+			data = bytes.ReplaceAll(data, []byte(kind+".Module"), []byte(flag.Name+".Module"))
+			data = bytes.ReplaceAll(data, []byte(kind+".Service"), []byte(flag.Name+".Service"))
+			data = bytes.ReplaceAll(data, []byte(strconv.Quote(kind)), []byte(strconv.Quote(flag.Name)))
+			data = bytes.ReplaceAll(data, []byte("cronjobCmd"), []byte(stringx.JSONCamelCase(flag.Name)+"Cmd"))
+		case "internal/" + kind + "/" + kind + "/fx.go",
+			"internal/" + kind + "/" + kind + "/model.go",
+			"internal/" + kind + "/" + kind + "/repo.go",
+			"internal/" + kind + "/" + kind + "/repository.go",
+			"internal/" + kind + "/" + kind + "/service.go":
+			dst = filepath.Join(dir, "internal", kind, flag.Name)
+			if err := os.MkdirAll(dst, 0o777); err != nil {
+				return errors.Wrap(err, "failed to create directory")
 			}
 			dst = filepath.Join(dst, filepath.Base(rel))
 			data = bytes.ReplaceAll(data, []byte(kind), []byte(flag.Name))
@@ -153,7 +158,7 @@ func jobRun(_ *cobra.Command, _ []string, kind string) error {
 			}
 		}
 		if err := os.WriteFile(dst, data, 0o666); err != nil {
-			return errors.WithStack(err)
+			return errors.Wrapf(err, "failed to write go file, %s, %s", dst, rel)
 		}
 		return nil
 	}); err != nil {
