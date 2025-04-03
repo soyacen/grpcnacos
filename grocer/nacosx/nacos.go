@@ -39,8 +39,8 @@ func (options *Options) AsNacosClientParam() vo.NacosClientParam {
 
 	clientConfig := constant.NewClientConfig()
 	// 设置客户端配置
-	if options.GetTimeoutMs() != nil {
-		clientConfig.TimeoutMs = uint64(options.GetTimeoutMs().AsDuration() / time.Millisecond)
+	if options.GetTimeout() != nil {
+		clientConfig.TimeoutMs = uint64(options.GetTimeout().AsDuration() / time.Millisecond)
 	}
 	if options.GetBeatInterval() != nil {
 		clientConfig.BeatInterval = options.GetBeatInterval().GetValue()
@@ -125,8 +125,6 @@ func (options *Options) AsNacosClientParam() vo.NacosClientParam {
 }
 
 func ParseDSN(rawURL *url.URL) (*Options, error) {
-
-
 	if rawURL.Scheme != Scheme || len(rawURL.Host) == 0 /*|| len(strings.TrimLeft(rawURL.Path, "/")) == 0*/ {
 		return nil, errors.Errorf("nacosx: malformed URL('%s'). Must be in the next format: 'nacos://host:port/service?param=value'", rawURL.String())
 	}
