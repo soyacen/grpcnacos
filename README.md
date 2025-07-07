@@ -1,104 +1,205 @@
-# grocer
+# naminggrpc
 
-`grocer`是一个Go语言微服务基础设施库，旨在为分布式应用提供统一的中间件和服务集成能力，提升开发效率和系统可维护性。
+[naminggrpc](https://github.com/soyacen/naminggrpc) 是一个基于 Nacos 的 gRPC 服务注册与发现库，提供了服务注册器和命名解析器的实现。
 
-## 特性
+## 功能特性
 
-- **dbx**: 统一MySQL/PostgreSQL数据库访问层
-- **esx**: Elasticsearch集成
-- **goseex**: Goose数据库迁移工具集成
-- **grpcx**: gRPC客户端与服务端封装
-- **idx**: ULID唯一ID生成器
-- **jeagerx**: Jaeger分布式追踪集成
-- **kafkax**: Kafka生产者/消费者支持
-- **mongox**: MongoDB连接与查询封装
-- **nacosx**: Nacos配置中心与服务发现
-- **otelx**: OpenTelemetry资源初始化
-- **promx**: Prometheus指标收集
-- **protobufx**: TLS等通用Protobuf消息定义
-- **redisx**: Redis多模式（单机/集群/哨兵）支持
-- **registryx**: 服务注册与定义抽象
+- 🚀 基于 Nacos 的服务注册与发现
+- 🔧 支持 gRPC 服务注册器 (Registrar)
+- 🔍 支持 gRPC 命名解析器 (Resolver)
+- ⚡ 自动服务发现和负载均衡
+- 🛠️ 灵活的 DSN 配置方式
+- 📦 易于集成和扩展
+
+## 安装
+
+```bash
+go get github.com/soyacen/naminggrpc
+```
 
 ## 快速开始
 
-### 使用Helm部署
+### 服务注册器使用示例
 
-我们提供了Helm charts来方便地部署grocer相关的服务。
-
-#### 安装前提
-
-- Kubernetes 1.19+
-- Helm 3.0+
-
-#### 安装Chart
-
-要安装名为`my-grocer`的chart，请执行以下命令：
-
-```bash
-# 进入charts目录
-cd charts/grocer
-
-# 安装chart
-helm install my-grocer .
-```
-
-#### 自定义配置
-
-如果需要自定义配置，请创建一个values.yaml文件，然后使用以下命令安装：
-
-```bash
-helm install my-grocer . -f my-values.yaml
-```
-
-#### 卸载Chart
-
-要卸载名为`my-grocer`的部署，请执行以下命令：
-
-```bash
-helm delete my-grocer
-```
-
-更多关于Helm chart的配置选项，请参阅 [charts/grocer/README.md](charts/grocer/README.md)。
-
-### 安装
-
-``bash
-go get github.com/soyacen/grocer
-```
-
-### 使用示例
-
-``go
+```go
 package main
 
 import (
-    "github.com/soyacen/grocer/redisx"
-    "github.com/soyacen/grocer/dbx"
+    "context"
+    "log"
+    
+    "github.com/soyacen/naminggrpc/nacosgrpc"
 )
 
 func main() {
-    // 使用 redisx 连接 Redis
-    redisClient := redisx.NewClient(&redisx.Config{
-        // 配置参数
-    })
+    // 创建服务注册器
+    registrar, err := nacosgrpc.NewRegistrar("nacos://localhost:8848/my-service?group=DEFAULT_GROUP&namespace=public")
+    if err != nil {
+        log.Fatal(err)
+    }
     
-    // 使用 dbx 连接数据库
-    db := dbx.Connect(&dbx.Config{
-        // 配置参数
-    })
+    // 注册服务
+    ctx := context.Background()
+    if err := registrar.Register(ctx); err != nil {
+        log.Fatal(err)
+    }
     
-    // ... 其他业务逻辑
+    // 服务运行...
+    
+    // 注销服务
+    if err := registrar.Deregister(ctx); err != nil {
+        log.Fatal(err)
+    }
 }
 ```
 
-## 架构设计
+### 命名解析器使用示例
 
-`grocer` 采用模块化设计，每个子包都是一个独立的功能模块。通过 Google Wire 实现依赖注入，使得组件间的耦合度更低，更易于测试和维护。
+```go
+package main
 
-## 贡献
+import (
+    "context"
+    "log"
+    "time"
+    
+    "google.golang.org/grpc"
+    "github.com/soyacen/naminggrpc/nacosgrpc"
+    pb "your-service-package" // 替换为你的 protobuf 生成包
+)
 
-欢迎提交 Issue 和 Pull Request 来改进项目。
+func main() {
+    // 使用 nacos scheme 连接服务
+    conn, err := grpc.Dial("nacos://localhost:8848/my-service?group=DEFAULT_GROUP", 
+        grpc.WithInsecure(),
+        grpc.WithDefaultServiceConfig(`{"loadBalancingPolicy":"round_robin"}`))
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer conn.Close()
+    
+    // 创建客户端
+    client := pb.NewYourServiceClient(conn)
+    
+    // 使用客户端调用服务
+    ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+    defer cancel()
+    
+    resp, err := client.YourMethod(ctx, &pb.YourRequest{})
+    if err != nil {
+        log.Fatal(err)
+    }
+    
+    log.Printf("Response: %v", resp)
+}
+```
+
+## DSN 配置格式
+
+### 注册器 DSN 格式
+
+```
+nacos://[username[:password]@]host[:port]/service_name?param=value
+```
+
+### 解析器 DSN 格式
+
+```
+nacos://[username[:password]@]host[:port]/service_name?param=value
+```
+
+### 支持的参数
+
+| 参数 | 说明 | 默认值 |
+|------|------|--------|
+| `namespace` | 命名空间 ID | `public` |
+| `group` | 服务分组 | `DEFAULT_GROUP` |
+| `timeout` | 超时时间(毫秒) | `10000` |
+| `ip` | 实例 IP 地址 | - |
+| `port` | 实例端口号 | - |
+| `weight` | 实例权重 | `10.0` |
+| `ephemeral` | 是否为临时实例 | `true` |
+| `cluster` | 集群名称 | - |
+| `clusters` | 订阅的集群列表(逗号分隔) | - |
+| `meta.*` | 自定义元数据 | - |
+
+### 示例 DSN
+
+```bash
+# 基本配置
+nacos://localhost:8848/my-service
+
+# 带认证的配置
+nacos://username:password@192.168.1.100:8848/my-service
+
+# 完整配置
+nacos://localhost:8848/my-service?namespace=dev&group=MY_GROUP&timeout=5000&weight=5.0&ephemeral=true&cluster=DEFAULT&meta.version=v1.0.0
+```
+
+## 项目结构
+
+```
+naminggrpc/
+├── nacosgrpc/              # Nacos 实现
+│   ├── registrar.go        # 服务注册器实现
+│   ├── registrar_test.go   # 注册器测试
+│   ├── resolver.go         # 命名解析器实现
+│   └── resolver_test.go    # 解析器测试
+├── global.go               # 全局定义
+├── registrar.go            # 注册器接口定义
+└── go.mod                  # Go 模块文件
+```
+
+## 接口设计
+
+### Registrar 接口
+
+```go
+type Registrar interface {
+    Register(ctx context.Context) error
+    Deregister(ctx context.Context) error
+}
+```
+
+### Factory 工厂模式
+
+```go
+type Factory interface {
+    New(ctx context.Context, dsn string) (Registrar, error)
+}
+```
+
+## 测试
+
+运行单元测试：
+
+```bash
+go test ./...
+```
+
+运行特定包的测试：
+
+```bash
+go test ./nacosgrpc
+```
+
+## 依赖
+
+- [nacos-sdk-go/v2](https://github.com/nacos-group/nacos-sdk-go) - Nacos Go SDK
+- [grpc-go](https://github.com/grpc/grpc-go) - gRPC Go 实现
+- [cockroachdb/errors](https://github.com/cockroachdb/errors) - 错误处理库
 
 ## 许可证
 
 MIT License
+
+## 贡献
+
+欢迎提交 Issue 和 Pull Request！
+
+## 致谢
+
+感谢以下开源项目：
+
+- [Nacos](https://nacos.io/) - 动态服务发现、配置和服务管理平台
+- [gRPC](https://grpc.io/) - Google 的高性能 RPC 框架
