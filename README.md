@@ -145,3 +145,44 @@ nacos://admin:nacos@192.168.1.100:8848/my-service?namespace=dev&group=MY_GROUP&t
 # 解析器：只订阅 c1、c2 两个集群
 nacos://localhost:8848/my-service?group=DEFAULT_GROUP&clusters=c1,c2
 ```
+
+## API
+
+```go
+// 注册器
+type Registrar interface {
+    Register(ctx context.Context) error
+    Deregister(ctx context.Context) error
+}
+func NewRegistrar(dsn string) (Registrar, error)
+
+// 工厂注册表：init() 已把 "nacos" 注册进去，框架可按名字取工厂
+type Factory interface {
+    New(ctx context.Context, dsn string) (Registrar, error)
+}
+func Register(name string, resource Factory)
+func Get(name string) (Factory, bool)
+
+// DSN
+type DSN struct {
+    ClientParam     vo.NacosClientParam
+    RegisterParam   vo.RegisterInstanceParam
+    DeregisterParam vo.DeregisterInstanceParam
+    SubscribeParam  vo.SubscribeParam
+}
+type DsnParser func(ctx context.Context, kind string, dsn string) (*DSN, error)
+var DefaultDsnParser DsnParser = ParseDsn
+func ParseDsn(ctx context.Context, kind string, dsn string) (*DSN, error)
+
+// 解析器：实现 google.golang.org/grpc/resolver.Builder，Scheme() == "nacos"
+type Builder struct{}
+```
+
+## 解析行为
+
+- 解析出的地址为 `host:port`，只保留 `Healthy && Enable` 的实例，并按 `Addr` 升序排序，保证同一份实例集合产生同一份状态。
+- 每个地址的 `Attributes` 带 `ServiceName`、`weight`、`cluster`、`ephemeral` 以及实例的全部自定义元数据。
+- 订阅（`Subscribe`）负责实时推送，另有 5 秒周期的轮询兜底；收到推送后轮询计时器重置。
+- 服务没有实例时上报空地址列表，而不是报错：gRPC 会按自己的策略进入 `TRANSIENT_FAILURE`，实例出现后自动恢复。
+- `Resolver.Close` 幂等：停止轮询、退订、关闭客户端，重复调用不会 panic。
+- 构建失败（DSN 非法、订阅失败、首次拉取失败）时不泄漏 Nacos 客户端。
