@@ -186,3 +186,16 @@ type Builder struct{}
 - 服务没有实例时上报空地址列表，而不是报错：gRPC 会按自己的策略进入 `TRANSIENT_FAILURE`，实例出现后自动恢复。
 - `Resolver.Close` 幂等：停止轮询、退订、关闭客户端，重复调用不会 panic。
 - 构建失败（DSN 非法、订阅失败、首次拉取失败）时不泄漏 Nacos 客户端。
+
+## 开发
+
+```bash
+make all                 # fmt-check + vet + test
+make test                # 单元测试
+make race                # 单元测试（-race）
+make lint                # fmt-check + vet + golangci-lint
+make tidy                # go mod tidy
+
+# 集成测试：需要可用的 Nacos，未设置环境变量则自动跳过
+GRPCNACOS_TEST_ADDR=127.0.0.1:8848 make integration-test
+```
