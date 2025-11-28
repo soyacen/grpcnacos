@@ -199,3 +199,37 @@ make tidy                # go mod tidy
 # 集成测试：需要可用的 Nacos，未设置环境变量则自动跳过
 GRPCNACOS_TEST_ADDR=127.0.0.1:8848 make integration-test
 ```
+
+### 用 Docker 起一个本地 Nacos
+
+仓库自带的 `docker-compose.yml` 会启动一个单机 Nacos（`nacos/nacos-server:v2.5.2`，与 CI 同版本，关闭鉴权，数据不落盘），需要本机 Docker 已启动：
+
+| 命令                            | 作用                                                                      |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `make nacos-up`               | 后台启动 Nacos（容器名`grpcnacos-nacos`，默认映射 8848/9848）          |
+| `make nacos-wait`             | 轮询就绪探针，最多等 120 秒                                               |
+| `make integration-test-local` | 起 Nacos → 等就绪 → 跑集成测试 → 无论成败都清理容器                  |
+| `make example-e2e`            | 实际运行`example/server` 与 `example/client`，验证注册、轮询与注销传播 |
+| `make verify-local`           | 上面两步合起来：一次命令完成集成测试 + 示例端到端，结束后自动清理         |
+| `make nacos-down`             | 停掉容器并删除其中的数据                                                  |
+
+```bash
+make verify-local        # 推荐：一条命令完成真实 Nacos 验证
+make nacos-up            # 或者手动控制生命周期
+make example-e2e
+make nacos-down
+```
+
+默认端口是 8848/9848，可以整体挪开（Nacos SDK 用 HTTP 端口 +1000 推导 gRPC，所以 gRPC 端口会跟着走，集成测试地址也自动跟随）：
+
+```bash
+make verify-local NACOS_HTTP_PORT=18848
+```
+
+集成测试支持的环境变量：
+
+| 变量                        | 必填 | 说明                                                    |
+| --------------------------- | ---- | ------------------------------------------------------- |
+| `GRPCNACOS_TEST_ADDR`     | 是   | Nacos 地址，格式`host:port`；未设置则跳过全部集成测试 |
+| `GRPCNACOS_TEST_USERNAME` | 否   | 开启鉴权时的用户名                                      |
+| `GRPCNACOS_TEST_PASSWORD` | 否   | 开启鉴权时的密码                                        |
