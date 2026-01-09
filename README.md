@@ -233,3 +233,29 @@ make verify-local NACOS_HTTP_PORT=18848
 | `GRPCNACOS_TEST_ADDR`     | 是   | Nacos 地址，格式`host:port`；未设置则跳过全部集成测试 |
 | `GRPCNACOS_TEST_USERNAME` | 否   | 开启鉴权时的用户名                                      |
 | `GRPCNACOS_TEST_PASSWORD` | 否   | 开启鉴权时的密码                                        |
+
+## 已知限制
+
+- 依赖的 nacos-sdk-go v2.3.5 在 `RpcClient.Shutdown` 中删除全局 client map 时没有加锁，而 `CreateClient` 读取该 map 时加锁，因此**在 `-race` 构建下**，「注册/订阅期间关闭客户端」可能报告一条发生在 SDK 内部的 data race，堆栈落在 `nacos-sdk-go` 的 `RpcClient.Shutdown` 与 `CreateClient` 上。这是上游缺陷，本库无法在自身代码里消除；单元测试仍然全程开启 `-race`，集成测试与 CI 的集成 job 因此不启用 `-race`。
+- 只支持单台 Nacos 服务端地址，不支持多地址集群列表。
+- 注册器不提供 `Close`：`Deregister` 只负责摘除实例，Nacos 客户端的生命周期由调用方按进程生命周期管理。
+
+## 依赖
+
+- [nacos-sdk-go/v2](https://github.com/nacos-group/nacos-sdk-go) - Nacos Go SDK
+- [grpc-go](https://github.com/grpc/grpc-go) - gRPC Go 实现
+
+## 许可证
+
+MIT License
+
+## 贡献
+
+欢迎提交 Issue 和 Pull Request！
+
+## 致谢
+
+感谢以下开源项目：
+
+- [Nacos](https://nacos.io/) - 动态服务发现、配置和服务管理平台
+- [gRPC](https://grpc.io/) - Google 的高性能 RPC 框架
